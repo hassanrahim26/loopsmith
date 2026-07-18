@@ -1,5 +1,5 @@
 {
-  "name": "agent",
+  "name": "loopsmith",
   "version": "0.1.0",
   "description": "A coding agent from scratch — an LLM, a loop, and three tools. No framework.",
   "type": "module",
