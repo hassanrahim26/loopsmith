@@ -19,9 +19,9 @@ const rl = readline.createInterface({
   output: process.stdout,
 });
 
-const getUserMessage = async (): Promise<UserMessage> => {
+const input = async (): Promise<UserMessage> => {
   try {
-    const userInput = await rl.question("Hi, what are you building?\n");
+    const userInput = await rl.question(`\x1b[1;94mYou:\x1b[0m `);
     return { userInput, check: true };
   } catch (error) {
     console.log("An error occurred:", error);
@@ -31,20 +31,60 @@ const getUserMessage = async (): Promise<UserMessage> => {
 
 const NewAgent = (
   client: Anthropic,
-  getUserMessage: () => Promise<UserMessage>,
+  input: () => Promise<UserMessage>,
 ): Agent => {
   return {
     client: client,
-    getUserMessage: getUserMessage,
+    getUserMessage: input,
   };
 };
 
+const run = async (agent: Agent): Promise<Anthropic.MessageParam[]> => {
+  const conversation: Anthropic.MessageParam[] = [];
+
+  while (true) {
+    const { userInput, check } = await agent.getUserMessage();
+
+    if (!check) {
+      rl.close();
+      break;
+    }
+
+    const userMessage: Anthropic.MessageParam = {
+      content: userInput,
+      role: "user",
+    };
+
+    conversation.push(userMessage);
+    const message = await callModel(agent, conversation);
+
+    if (!message) {
+      break;
+    }
+
+    for (const content of message.content) {
+      switch (content.type) {
+        case "text":
+          conversation.push({
+            content: content.text,
+            role: message.role,
+          });
+          process.stdout.write(
+            `\x1b[1;38;2;217;119;87mClaude:\x1b[0m ${content.text}\n`,
+          );
+      }
+    }
+  }
+  return conversation;
+};
+
 const callModel = async (
+  agent: Agent,
   conversation: Anthropic.MessageParam[],
 ): Promise<Anthropic.Messages.Message | null> => {
   try {
-    const message = await client.messages.create({
-      model: "claude-sonnet-4-5",
+    const message = await agent.client.messages.create({
+      model: "claude-sonnet-5",
       max_tokens: 1024,
       messages: conversation,
     });
@@ -55,42 +95,11 @@ const callModel = async (
   return null;
 };
 
-const agent = NewAgent(client, getUserMessage);
+const agent = NewAgent(client, input);
 
 const main = async () => {
-  const conversations: Anthropic.MessageParam[] = [];
-
-  while (true) {
-    process.stdout.write(`\x1b[94mYou\x1b[0m: `);
-
-    const { userInput, check } = await agent.getUserMessage();
-    if (!check) {
-      rl.close();
-      break;
-    }
-
-    const userMessage: Anthropic.MessageParam = {
-      content: userInput,
-      role: "user",
-    };
-    conversations.push(userMessage);
-
-    const message = await callModel(conversations);
-    if (!message) {
-      return null;
-    }
-    conversations.push(...conversations, message);
-    console.log("conversations", conversations);
-
-    for (const content of message.content) {
-      console.log("here");
-      console.log("content", content);
-      switch (content.type) {
-        case "text":
-          process.stdout.write(`\x1b[93mClaude\x1b[0m: ${content}`);
-      }
-    }
-  }
+  console.log("Chat with Claude (use 'ctrl-c' to quit)\n");
+  await run(agent);
 };
 
 main();
